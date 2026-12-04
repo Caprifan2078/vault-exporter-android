@@ -55,6 +55,15 @@ public final class RunSemanticArchiveVerifierTests {
   static void change(List<Entry> fixture,int pos,String body){fixture.set(pos,e(fixture.get(pos).name,body));}
   static void testCorruption()throws Exception {
     ArrayList<Entry> good=fixture();pass(good,8);
+    // A JSONL final record may legally omit its trailing newline. The next
+    // read must terminate instead of spinning after the ZIP entry reaches EOF.
+    for(int position:new int[]{0,1,3,4}){
+      ArrayList<Entry> withoutLf=fixture();
+      Entry entry=withoutLf.get(position);
+      entry.data=Arrays.copyOf(entry.data,entry.data.length-1);
+      pass(withoutLf,8);
+    }
+
     // Real TVA1 messages and manifest are scoped to exactly one chat.
     // Legacy minimal fixtures without any chat_id remain readable.
 
