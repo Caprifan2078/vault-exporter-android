@@ -52,9 +52,14 @@ public final class ArchiveVerifier {
           case 'n':b.append('\n');break;case 'r':b.append('\r');break;case 't':b.append('\t');break;
           case 'u':
             if(pos+4>s.length())throw fail();
-            try {b.append((char)Integer.parseInt(s.substring(pos,pos+4),16));}
-            catch(NumberFormatException e){throw fail();}
-            pos+=4;break;
+            int value=0;
+            for(int i=0;i<4;i++){
+              char h=s.charAt(pos++);
+              int digit=h>='0'&&h<='9'?h-'0':h>='a'&&h<='f'?h-'a'+10:h>='A'&&h<='F'?h-'A'+10:-1;
+              if(digit<0)throw fail();
+              value=(value<<4)|digit;
+            }
+            b.append((char)value);break;
           default:throw fail();
         }
       }
@@ -163,11 +168,15 @@ public final class ArchiveVerifier {
     final long id;final String path,sha;final long bytes;
     Media(long id,String path,String sha,long bytes){this.id=id;this.path=path;this.sha=sha;this.bytes=bytes;}
   }
-  private static long[] stats(ZipInputStream zip,MessageDigest digest)throws IOException {
+  private static long stats(ZipInputStream zip,MessageDigest digest,long expected)throws IOException {
     byte[] buf=new byte[65536];long nbytes=0;int n;
     digest.reset();
-    while((n=zip.read(buf))!=-1){nbytes+=n;digest.update(buf,0,n);}
-    return new long[]{nbytes};
+    // Reject oversized entries immediately; do not inflate an entire invalid media file.
+    while((n=zip.read(buf,0,(int)Math.min(buf.length,expected-nbytes==Long.MAX_VALUE?Long.MAX_VALUE:expected-nbytes+1)))!=-1){
+      if(n>expected-nbytes)throw new IOException("Media exceeds declared length");
+      nbytes+=n;digest.update(buf,0,n);
+    }
+    return nbytes;
   }
   private static String hex(byte[] bytes){StringBuilder out=new StringBuilder(bytes.length*2);
     for(byte b:bytes)out.append(Character.forDigit((b>>>4)&15,16)).append(Character.forDigit(b&15,16));
@@ -249,7 +258,7 @@ public final class ArchiveVerifier {
         for(Media expected:referenced.values()){
           e=zip.getNextEntry();
           if(e==null||!e.getName().equals(expected.path))throw new IOException("Отсутствует медиа: "+expected.path);
-          long size=stats(zip,digest)[0];
+          long size=stats(zip,digest,expected.bytes);
           if(size!=expected.bytes||!hex(digest.digest()).equals(expected.sha))throw new IOException("Медиа не совпадает с индексом: "+expected.path);
           media++;entries++;zip.closeEntry();
         }
