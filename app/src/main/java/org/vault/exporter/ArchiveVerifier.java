@@ -145,6 +145,7 @@ public final class ArchiveVerifier {
     final byte[] buffer=new byte[8192];int pos,limit;
     Lines(InputStream in,int max){this.in=in;this.max=max;}
     String next()throws IOException {
+      if(limit<0)return null; // EOF remains terminal, including a final row without LF.
       ByteArrayOutputStream out=new ByteArrayOutputStream();
       while(true){
         if(pos==limit){limit=in.read(buffer);pos=0;
