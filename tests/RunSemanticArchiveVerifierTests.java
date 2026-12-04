@@ -141,6 +141,15 @@ public final class RunSemanticArchiveVerifierTests {
     a=fixture();change(a,7,manifest(3,2).replace("\"schema\"", "\"meta\":{\"value\":1,\"value\":2},\"schema\""));reject(a,"duplicate nested manifest field");
     a=fixture();change(a,1,index(100,501,".jpg",PHOTO).replace("\"category\"", "\"metadata\":{\"x\":1,\"x\":2},\"category\""));reject(a,"duplicate nested media-index field");
     a=fixture();change(a,0,"{\"id\":100,}\n{\"id\":90}\n");reject(a,"bad JSON");
+    for(String invalid:new String[]{"+123","-123","１２３４","١٢٣٤"}){
+      a=fixture();
+      change(a,0,"{\"id\":100,\"text\":\"\\"+"u"+invalid+"\"}\n{\"id\":90}\n");
+      reject(a,"invalid JSON unicode escape");
+    }
+    a=fixture();change(a,0,"{\"id\":100,\"text\":\"\\"+"u0041\"}\n{\"id\":90}\n");pass(a,8);
+    a=fixture();change(a,1,index(100,501,".jpg",PHOTO).replace("\"bytes\":7","\"bytes\":0"));
+    reject(a,"media longer than declared size");
+
     a=fixture();change(a,0,"{\"id\":100}\n".repeat(2001));reject(a,"unbounded page count");
     a=fixture();a.set(3,e("messages/page-000003.jsonl","{\"id\":70}\n"));reject(a,"missing page numbering");
     a=fixture();a.remove(6);reject(a,"missing participants");
