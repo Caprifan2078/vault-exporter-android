@@ -20,17 +20,17 @@ public final class ArchiveWriter implements Closeable {
   }
   /** Stream validated plaintext directly from encrypted private staging into the password archive. */
   public String writeStream(String name, InputStream input) throws Exception {
-    validate(name);
-    MessageDigest hash = MessageDigest.getInstance("SHA-256");
-    zip.putNextEntry(new ZipEntry(name));
     try (InputStream in = input) {
+      validate(name);
+      MessageDigest hash = MessageDigest.getInstance("SHA-256");
+      zip.putNextEntry(new ZipEntry(name));
       byte[] buf=new byte[65536]; int n;
       while((n=in.read(buf))!=-1) {hash.update(buf,0,n);zip.write(buf,0,n);}
+      zip.closeEntry();
+      StringBuilder hex=new StringBuilder();
+      for(byte b: hash.digest()) hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+      return hex.toString();
     }
-    zip.closeEntry();
-    StringBuilder hex=new StringBuilder();
-    for(byte b: hash.digest()) hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-    return hex.toString();
   }
   /** Videos, OGG, JPEG, WEBP and most documents are already compressed.
    * ZIP level 0 preserves streaming/ZIP64 support without recompressing gigabytes

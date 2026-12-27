@@ -106,21 +106,78 @@ public final class ExportEngine {
    * with a rich link preview: the preview can carry an embedded photo/video. */
   private static boolean isVerifiedNonMediaContent(String contentType){
     switch(contentType){
-      case "messageContact":
-      case "messageLocation":
-      case "messageVenue":
-      case "messagePoll":
-      case "messageDice":
+      case "messageBasicGroupChatCreate":
       case "messageCall":
-      case "messageChatChangeTitle":
-      case "messageChatDeletePhoto":
       case "messageChatAddMembers":
+      case "messageChatAddedToCommunity":
+      case "messageChatBoost":
+      case "messageChatChangeTitle":
       case "messageChatDeleteMember":
+      case "messageChatDeletePhoto":
+      case "messageChatHasProtectedContentDisableRequested":
+      case "messageChatHasProtectedContentToggled":
       case "messageChatJoinByLink":
       case "messageChatJoinByRequest":
+      case "messageChatJoinFromCommunity":
+      case "messageChatOwnerChanged":
+      case "messageChatOwnerLeft":
+      case "messageChatRemovedFromCommunity":
       case "messageChatSetMessageAutoDeleteTime":
+      case "messageChatUpgradeFrom":
+      case "messageChatUpgradeTo":
+      case "messageChecklist":
+      case "messageChecklistTasksAdded":
+      case "messageChecklistTasksDone":
+      case "messageContact":
+      case "messageContactRegistered":
+      case "messageCustomServiceAction":
+      case "messageDirectMessagePriceChanged":
+      case "messageExpiredPhoto":
+      case "messageExpiredVideo":
+      case "messageExpiredVideoNote":
+      case "messageExpiredVoiceNote":
+      case "messageForumTopicCreated":
+      case "messageForumTopicEdited":
+      case "messageForumTopicIsClosedToggled":
+      case "messageForumTopicIsHiddenToggled":
+      case "messageGameScore":
+      case "messageGiveawayCompleted":
+      case "messageGiveawayCreated":
+      case "messageGiveawayWinners":
+      case "messageGroupCall":
+      case "messageInviteVideoChatParticipants":
+      case "messageLiveLocation":
+      case "messageLocation":
+      case "messageManagedBotCreated":
+      case "messagePaidMessagePriceChanged":
+      case "messagePaidMessagesRefunded":
+      case "messagePassportDataSent":
+      case "messagePaymentRefunded":
+      case "messagePaymentSuccessful":
+      case "messagePaymentSuccessfulBot":
       case "messagePinMessage":
+      case "messagePollOptionAdded":
+      case "messagePollOptionDeleted":
+      case "messageProximityAlertTriggered":
       case "messageScreenshotTaken":
+      case "messageStory":
+      case "messageSuggestBirthdate":
+      case "messageSuggestedPostApprovalFailed":
+      case "messageSuggestedPostApproved":
+      case "messageSuggestedPostDeclined":
+      case "messageSuggestedPostPaid":
+      case "messageSuggestedPostRefunded":
+      case "messageSupergroupChatCreate":
+      case "messageTonConnectRequest":
+      case "messageTonWalletTransfer":
+      case "messageUnpaidMessagesAllowedByLink":
+      case "messageUnsupported":
+      case "messageVenue":
+      case "messageVideoChatEnded":
+      case "messageVideoChatScheduled":
+      case "messageVideoChatStarted":
+      case "messageWebAppDataReceived":
+      case "messageWebAppDataSent":
         return true;
       default: return false;
     }
@@ -205,6 +262,7 @@ public final class ExportEngine {
    * confirm that there is no active writer and no file left behind.
    * Never retry when plaintext cleanup cannot be established. */
   private void purgeFailedDownload(int fileId, File observedSource) throws CachePrivacyException {
+    boolean interrupted=Thread.interrupted();
     try {
       JSONObject cancelled=td.await(req("cancelDownloadFile","file_id",fileId)
         .put("only_if_pending",false),30);
@@ -231,6 +289,8 @@ public final class ExportEngine {
     } catch(Exception e) {
       throw new CachePrivacyException(
         "Не удалось подтвердить очистку временного файла после ошибки загрузки: "+fileId,e);
+    } finally {
+      if(interrupted)Thread.currentThread().interrupt();
     }
   }
 
@@ -332,6 +392,9 @@ public final class ExportEngine {
   private static void checkMessageRestriction(JSONObject msg) {
     long mid=msg.optLong("id");
     JSONObject c=msg.optJSONObject("content");
+    Object ephemeral=msg.opt("ephemeral_content");
+    if(ephemeral!=null&&ephemeral!=JSONObject.NULL)
+      throw new SecurityException("Эфемерное содержимое сообщения пока не поддерживается: "+mid);
     if(!Boolean.TRUE.equals(msg.opt("can_be_saved")))
       throw new SecurityException("Сохранение сообщения запрещено Telegram: "+mid);
     // Destruction and auto-delete metadata belongs to the message, not only
@@ -360,63 +423,54 @@ public final class ExportEngine {
       throw new CachedMessageStateException("Недопустимая дата изменения сообщения");
     return (long)date;
   }
-  private static List<Attachment> attachments(JSONObject msg)throws IOException {
-    checkMessageRestriction(msg);
-    long mid=msg.optLong("id");
-    JSONObject c=msg.optJSONObject("content");
-    String kind=c==null?"":c.optString("@type","");
-    ArrayList<Attachment> result=new ArrayList<>();
-    String category=type(msg);
-    if(!"other".equals(category)){
-      attach(result,mainFile(msg),category,mime(msg,category),fileName(msg),"main",0,mid);
-      return result;
+  private static boolean previewTypeHasNoDownloadableFile(String previewType){
+    switch(previewType){
+      case "linkPreviewTypeArticle":
+      case "linkPreviewTypeWebApp":
+      case "linkPreviewTypeExternalAudio":
+      case "linkPreviewTypeExternalVideo":
+      case "linkPreviewTypeGroupCall":
+      case "linkPreviewTypeGiftAuction":
+      case "linkPreviewTypeInvoice":
+      case "linkPreviewTypeLiveStory":
+      case "linkPreviewTypeMessage":
+      case "linkPreviewTypePremiumGiftCode":
+      case "linkPreviewTypeRequestManagedBot":
+      case "linkPreviewTypeShareableChatFolder":
+      case "linkPreviewTypeStory":
+      case "linkPreviewTypeTextCompositionStyle":
+      case "linkPreviewTypeUnsupported":
+      case "linkPreviewTypeUpgradedGift":
+        return true;
+      default: return false;
     }
-    if("messagePaidMedia".equals(kind)){
-      JSONArray media=c.optJSONArray("media");
-      if(media==null||media.length()==0)
-        throw new IOException("messagePaidMedia: пустой или недоступный список медиа "+mid);
-      for(int i=0;i<media.length();i++){
-        JSONObject item=media.optJSONObject(i);
-        String mediaKind=item==null?"":item.optString("@type","");
-        if("paidMediaPhoto".equals(mediaKind))
-          attach(result,originalPhoto(item.optJSONObject("photo")),"photo","image/jpeg",
-            "","paid_photo",i,mid);
-        else if("paidMediaVideo".equals(mediaKind)){
-          JSONObject v=item.optJSONObject("video");
-          attach(result,object(v,"video"),"video",
-            v==null?"video/mp4":v.optString("mime_type","video/mp4"),
-            "","paid_video",i,mid);
-        }else throw new IOException("messagePaidMedia: медиа скрыто или тип не поддержан: "+mediaKind+" в "+mid);
-      }
-      return result;
-    }
-    if("messageChatChangePhoto".equals(kind)){
-      JSONObject p=c.optJSONObject("photo");
-      if(p==null)throw new IOException("messageChatChangePhoto: исходное фото недоступно: "+mid);
-      attach(result,originalPhoto(p),"photo","image/jpeg","","chat_photo",0,mid);
-      JSONObject animation=p==null?null:p.optJSONObject("animation");
-      if(animation!=null){
-        JSONObject animatedFile=animation.optJSONObject("file");
-        if(animatedFile==null)animatedFile=animation.optJSONObject("animation");
-        attach(result,animatedFile,"video","video/mp4","","chat_photo_animation",1,mid);
-      }
-      if(p!=null&&p.optJSONObject("sticker")!=null)
-        throw new IOException("Анимированное фото со стикером пока не поддержано: "+mid);
-      return result;
-    }
-    if("messageText".equals(kind)){
-      JSONObject preview=c.optJSONObject("link_preview");
-      if(preview==null)return result;
-      // TDLib exposes link-preview variants as nested type objects in some versions.
+  }
+  private static boolean hasAttached(List<Attachment> out,int fileId){
+    for(Attachment a:out)if(a.id()==fileId)return true;
+    return false;
+  }
+  private static void attachUnique(List<Attachment> out,JSONObject file,String category,String mime,
+      String name,String role,int ordinal,long messageId)throws IOException {
+    if(file==null||file.optInt("id",0)<=0)
+      throw new IOException("В сообщении "+messageId+" нет исходного файла "+role);
+    if(hasAttached(out,file.optInt("id",0)))return;
+    attach(out,file,category,mime,name,role,ordinal,messageId);
+  }
+  private static List<Attachment> appendLinkPreview(List<Attachment> result,JSONObject preview,long mid,String label)throws IOException {
+      // Pinned TDLib puts preview media inside linkPreview.type (older fixtures use flat fields).
       // Reject unrecognized previews with no restored original, not silent success.
       JSONObject nestedPreviewType=preview.optJSONObject("type");
       String previewType=nestedPreviewType!=null
         ? nestedPreviewType.optString("@type","")
         : preview.optString("@type",preview.optString("type",""));
-      JSONObject p=preview.optJSONObject("photo"),v=preview.optJSONObject("video");
-      JSONObject doc=preview.optJSONObject("document"),anim=preview.optJSONObject("animation");
-      JSONObject audio=preview.optJSONObject("audio");
-      JSONArray album=preview.optJSONArray("album");
+      JSONObject src=nestedPreviewType!=null?nestedPreviewType:preview;
+      JSONObject p=src.optJSONObject("photo"),v=src.optJSONObject("video");
+      JSONObject doc=src.optJSONObject("document"),anim=src.optJSONObject("animation");
+      JSONObject audio=src.optJSONObject("audio");
+      JSONObject videoNote=src.optJSONObject("video_note"),voiceNote=src.optJSONObject("voice_note");
+      JSONObject sticker=src.optJSONObject("sticker");
+      JSONArray album=src.optJSONArray("album");
+      if(album==null&&nestedPreviewType!=null)album=src.optJSONArray("media");
       if(album!=null&&!preview.optBoolean("has_large_media",true)){
         // A thumbnail-only album is not a safely restorable original.
         throw new IOException("Предпросмотр без полных исходных файлов: "+mid);
@@ -442,13 +496,189 @@ public final class ExportEngine {
         doc.optString("mime_type","application/octet-stream"),doc.optString("file_name",""),
         "preview_document",2,mid);
       if(anim!=null)attach(result,object(anim,"animation"),"animation",
-        anim.optString("mime_type","video/mp4"),"","preview_animation",3,mid);
+        anim.optString("mime_type","video/mp4"),anim.optString("file_name",""),"preview_animation",3,mid);
       if(audio!=null)attach(result,object(audio,"audio"),"audio",
-        audio.optString("mime_type","audio/mpeg"),"","preview_audio",4,mid);
-      if(result.isEmpty()
-          && !("linkPreviewTypeArticle".equals(previewType)||"linkPreviewTypeWebApp".equals(previewType)))
-        throw new IOException("messageText: непроверенный предпросмотр ссылки "+previewType+" в "+mid);
+        audio.optString("mime_type","audio/mpeg"),audio.optString("file_name",""),"preview_audio",4,mid);
+      if(videoNote!=null)attach(result,object(videoNote,"video"),"video","video/mp4",
+        "","preview_video",5,mid);
+      if(voiceNote!=null)attach(result,object(voiceNote,"voice"),"voice","audio/ogg",
+        "","preview_voice",6,mid);
+      if(sticker!=null)attach(result,object(sticker,"sticker"),"sticker","image/webp",
+        "","preview_sticker",7,mid);
+      JSONObject photoIcon=src.optJSONObject("photo_icon");
+      if(photoIcon!=null)attach(result,originalPhoto(photoIcon),"photo","image/jpeg",
+        "","preview_photo",0,mid);
+      JSONObject videoIcon=src.optJSONObject("video_icon");
+      if(videoIcon!=null)attach(result,object(videoIcon,"video"),"video","video/mp4",
+        "","preview_video",1,mid);
+      JSONArray docs=src.optJSONArray("documents");
+      if(docs!=null)for(int i=0;i<docs.length();i++){
+        JSONObject d=docs.optJSONObject(i),f=d==null?null:object(d,"document");
+        if(f!=null)attach(result,f,"document",d.optString("mime_type","application/octet-stream"),
+          d.optString("file_name",""),"preview_document",8+i,mid);
+      }
+      JSONArray stickers=src.optJSONArray("stickers");
+      if(stickers==null&&nestedPreviewType!=null)stickers=src.optJSONArray("icons");
+      if(stickers!=null)for(int i=0;i<stickers.length();i++){
+        JSONObject st=stickers.optJSONObject(i),f=st==null?null:object(st,"sticker");
+        if(f!=null)attach(result,f,"sticker","image/webp","","preview_sticker",12+i,mid);
+      }
+      if(result.isEmpty()&&!previewTypeHasNoDownloadableFile(previewType))
+        throw new IOException(label+": непроверенный предпросмотр ссылки "+previewType+" в "+mid);
       return result;
+  }
+  private static void appendPollMedia(List<Attachment> out,JSONObject media,long mid)throws IOException {
+    if(media==null)return;
+    switch(media.optString("@type","")){
+      case "pollMediaPhoto": {
+        JSONObject p=media.optJSONObject("photo");
+        if(p!=null)attachUnique(out,originalPhoto(p),"photo","image/jpeg","","poll_photo",out.size(),mid);
+        JSONObject v=media.optJSONObject("video");
+        JSONObject vf=v==null?null:object(v,"video");
+        if(vf!=null&&vf.optInt("id",0)>0)attachUnique(out,vf,"video",v.optString("mime_type","video/mp4"),
+          v.optString("file_name",""),"live_video",out.size(),mid);
+        break;
+      }
+      case "pollMediaVideo": {
+        JSONObject v=media.optJSONObject("video");
+        if(v!=null)attachUnique(out,object(v,"video"),"video",v.optString("mime_type","video/mp4"),
+          v.optString("file_name",""),"poll_video",out.size(),mid);
+        break;
+      }
+      case "pollMediaAnimation": {
+        JSONObject a=media.optJSONObject("animation");
+        if(a!=null)attachUnique(out,object(a,"animation"),"animation",a.optString("mime_type","video/mp4"),
+          a.optString("file_name",""),"poll_animation",out.size(),mid);
+        break;
+      }
+      case "pollMediaAudio": {
+        JSONObject a=media.optJSONObject("audio");
+        if(a!=null)attachUnique(out,object(a,"audio"),"audio",a.optString("mime_type","audio/mpeg"),
+          a.optString("file_name",""),"poll_audio",out.size(),mid);
+        break;
+      }
+      case "pollMediaDocument": {
+        JSONObject d=media.optJSONObject("document");
+        if(d!=null)attachUnique(out,object(d,"document"),"document",d.optString("mime_type","application/octet-stream"),
+          d.optString("file_name",""),"poll_document",out.size(),mid);
+        break;
+      }
+      case "pollMediaSticker": {
+        JSONObject s=media.optJSONObject("sticker");
+        if(s!=null)attachUnique(out,object(s,"sticker"),"sticker","image/webp","","poll_sticker",out.size(),mid);
+        break;
+      }
+      case "pollMediaLink": {
+        JSONObject lp=media.optJSONObject("link_preview");
+        if(lp!=null)appendLinkPreview(out,lp,mid,"messagePoll");
+        break;
+      }
+      case "pollMediaLocation":
+      case "pollMediaVenue":
+      case "":
+        break;
+      default:
+        throw new IOException("messagePoll: неподдержанный тип медиа "+media.optString("@type","")+" в "+mid);
+    }
+  }
+  private static void appendDiceStickers(List<Attachment> out,JSONObject state,long mid)throws IOException {
+    if(state==null)return;
+    String kind=state.optString("@type","");
+    switch(kind){
+      case "diceStickersRegular": {
+        JSONObject st=state.optJSONObject("sticker");
+        if(st!=null)attachUnique(out,object(st,"sticker"),"sticker","image/webp","","dice_sticker",out.size(),mid);
+        break;
+      }
+      case "diceStickersSlotMachine":
+        for(String field:new String[]{"background","lever","left_reel","center_reel","right_reel"}){
+          JSONObject st=state.optJSONObject(field);
+          if(st!=null)attachUnique(out,object(st,"sticker"),"sticker","image/webp","","dice_sticker",out.size(),mid);
+        }
+        break;
+      default:
+        throw new IOException("messageDice: неподдержанный тип стикеров "+kind+" в "+mid);
+    }
+  }
+  private static List<Attachment> attachments(JSONObject msg)throws IOException {
+    checkMessageRestriction(msg);
+    long mid=msg.optLong("id");
+    JSONObject c=msg.optJSONObject("content");
+    String kind=c==null?"":c.optString("@type","");
+    ArrayList<Attachment> result=new ArrayList<>();
+    String category=type(msg);
+    if(!"other".equals(category)){
+      attach(result,mainFile(msg),category,mime(msg,category),fileName(msg),"main",0,mid);
+      if("photo".equals(category)){
+        // Live photos carry a second, short video next to the JPEG.
+        JSONObject live=object(c,"video");
+        JSONObject liveFile=live==null?null:object(live,"video");
+        if(liveFile!=null&&liveFile.optInt("id",0)>0)attach(result,liveFile,"video",
+          live.optString("mime_type","video/mp4"),live.optString("file_name",""),"live_video",1,mid);
+      }
+      return result;
+    }
+    if("messagePaidMedia".equals(kind)){
+      JSONArray media=c.optJSONArray("media");
+      if(media==null||media.length()==0)
+        throw new IOException("messagePaidMedia: пустой или недоступный список медиа "+mid);
+      for(int i=0;i<media.length();i++){
+        JSONObject item=media.optJSONObject(i);
+        String mediaKind=item==null?"":item.optString("@type","");
+        if("paidMediaPhoto".equals(mediaKind)){
+          attach(result,originalPhoto(item.optJSONObject("photo")),"photo","image/jpeg",
+            "","paid_photo",i,mid);
+          JSONObject live=item.optJSONObject("video");
+          JSONObject liveFile=live==null?null:object(live,"video");
+          if(liveFile!=null&&liveFile.optInt("id",0)>0)attach(result,liveFile,"video",
+            live.optString("mime_type","video/mp4"),live.optString("file_name",""),"live_video",100+i,mid);
+        }
+        else if("paidMediaVideo".equals(mediaKind)){
+          JSONObject v=item.optJSONObject("video");
+          attach(result,object(v,"video"),"video",
+            v==null?"video/mp4":v.optString("mime_type","video/mp4"),
+            "","paid_video",i,mid);
+        }else throw new IOException("messagePaidMedia: медиа скрыто или тип не поддержан: "+mediaKind+" в "+mid);
+      }
+      return result;
+    }
+    if("messagePoll".equals(kind)){
+      appendPollMedia(result,c.optJSONObject("media"),mid);
+      JSONObject poll=c.optJSONObject("poll");
+      if(poll!=null){
+        JSONArray options=poll.optJSONArray("options");
+        for(int i=0;options!=null&&i<options.length();i++){
+          JSONObject o=options.optJSONObject(i);
+          if(o!=null)appendPollMedia(result,o.optJSONObject("media"),mid);
+        }
+        JSONObject pollType=poll.optJSONObject("type");
+        if(pollType!=null)appendPollMedia(result,pollType.optJSONObject("explanation_media"),mid);
+      }
+      return result;
+    }
+    if("messageDice".equals(kind)||"messageStakeDice".equals(kind)){
+      appendDiceStickers(result,c.optJSONObject("initial_state"),mid);
+      appendDiceStickers(result,c.optJSONObject("final_state"),mid);
+      return result;
+    }
+    if("messageChatChangePhoto".equals(kind)){
+      JSONObject p=c.optJSONObject("photo");
+      if(p==null)throw new IOException("messageChatChangePhoto: исходное фото недоступно: "+mid);
+      attach(result,originalPhoto(p),"photo","image/jpeg","","chat_photo",0,mid);
+      JSONObject animation=p==null?null:p.optJSONObject("animation");
+      if(animation!=null){
+        JSONObject animatedFile=animation.optJSONObject("file");
+        if(animatedFile==null)animatedFile=animation.optJSONObject("animation");
+        attach(result,animatedFile,"video","video/mp4","","chat_photo_animation",1,mid);
+      }
+      if(p!=null&&p.optJSONObject("sticker")!=null)
+        throw new IOException("Анимированное фото со стикером пока не поддержано: "+mid);
+      return result;
+    }
+    if("messageText".equals(kind)){
+      JSONObject preview=c.optJSONObject("link_preview");
+      if(preview==null)return result;
+      return appendLinkPreview(result,preview,mid,"messageText");
     }
     if(!isVerifiedNonMediaContent(kind))
       throw new IOException("Тип сообщения "+kind+" ещё не проверен на медиа: "+mid);
@@ -544,6 +774,12 @@ public final class ExportEngine {
       }
       if(s.pages>0)progress.show("Продолжаем: уже сохранено сообщений: "+s.messages+", файлов: "+s.media);
       while(!s.historyFinished) {
+        if(s.cursor==1){
+          // Message id 1 is the lowest possible id; nothing older can exist in the chat.
+          s=new ResumeStore.State(chatId,s.cursor,s.pages,s.messages,s.media,true);
+          stage.checkpoint(s);
+          break;
+        }
         // TDLib requires the last received ID, not id-1 (message IDs can be sparse).
         long nextFrom=s.cursor;
         JSONObject history=safeRead(req("getChatHistory","chat_id",chatId)
@@ -660,7 +896,8 @@ public final class ExportEngine {
         verifyChat(chatId);
         int next=s.pages+1;
         stage.putPage(next,bytes(line),bytes(index));
-        s=new ResumeStore.State(chatId,oldest,next,s.messages+page.size(),s.media+downloadedOnPage,false);
+        boolean reachedStart=oldest<=1;
+        s=new ResumeStore.State(chatId,oldest,next,s.messages+page.size(),s.media+downloadedOnPage,reachedStart);
         // Checkpoint only after EVERY message and attached full-resolution file on page is stored.
         stage.checkpoint(s);
         progress.show("Сохранено: "+s.messages+" сообщений · "+s.media+" медиа. Можно продолжить после перерыва.");

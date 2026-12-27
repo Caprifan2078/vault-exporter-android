@@ -10,8 +10,9 @@ javac -d "$OUT" \
   integration-jvm/fakes/org/vault/exporter/*.java \
   "$ROOT"/{OfflineArchiveFixture,ExportEngine,HistoryCursor,StagingCipher,ChunkedVault,ResumeStore,ArchiveWriter,ArchiveVerifier,TelegramRateLimit,ExportFailureMessages}.java \
   integration-jvm/TestHardenedExportEngine.java integration-jvm/TestEngineBoundedMemory.java \
-  integration-jvm/TestOfflineArchiveFixture.java integration-jvm/TestLargeHistory.java integration-jvm/TestManySenders.java integration-jvm/TestExportFailureMessages.java
+  integration-jvm/TestOfflineArchiveFixture.java integration-jvm/TestLargeHistory.java integration-jvm/TestManySenders.java integration-jvm/TestExportFailureMessages.java integration-jvm/TestPinnedTdlibSchema.java
 java -Xmx128m -cp "$OUT" org.vault.exporter.TestExportFailureMessages
+java -Xmx128m -cp "$OUT" TestPinnedTdlibSchema
 java -Xmx128m -cp "$OUT" TestHardenedExportEngine
 java -Xmx32m -cp "$OUT" TestEngineBoundedMemory
 java -Xmx64m -cp "$OUT" TestOfflineArchiveFixture
